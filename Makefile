@@ -6,25 +6,25 @@ ifeq ($(OS),Windows_NT)
   ifeq ($(origin CC),default)
     CC = gcc
   endif
-  TARGET = jiggle.exe
+  TARGET = morningtea.exe
   LDLIBS = -luser32
 else
   UNAME := $(shell uname -s)
-  TARGET = jiggle
+  TARGET = morningtea
   ifeq ($(UNAME),Darwin)
     LDLIBS = -framework ApplicationServices
   else ifeq ($(UNAME),Linux)
     LDLIBS = -lX11 -lXtst
     PREREQ = check-x11
   else
-    $(error unsupported platform '$(UNAME)': jiggle supports macOS, Linux (X11) and Windows)
+    $(error unsupported platform '$(UNAME)': morningtea supports macOS, Linux (X11) and Windows)
   endif
 endif
 
 all: $(TARGET)
 
-$(TARGET): jiggle.c $(PREREQ)
-	$(CC) $(CFLAGS) jiggle.c -o $@ $(LDFLAGS) $(LDLIBS)
+$(TARGET): morningtea.c $(PREREQ)
+	$(CC) $(CFLAGS) morningtea.c -o $@ $(LDFLAGS) $(LDLIBS)
 
 # Linux only: fail early with a readable message if the X11/XTest headers are missing.
 check-x11:
@@ -34,6 +34,6 @@ check-x11:
 	  echo "       (Fedora: libX11-devel libXtst-devel)" >&2; exit 1; }
 
 clean:
-	$(RM) jiggle jiggle.exe
+	$(RM) morningtea morningtea.exe
 
 .PHONY: all clean check-x11
