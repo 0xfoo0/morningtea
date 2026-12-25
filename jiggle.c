@@ -14,6 +14,10 @@
 
 #define DEFAULT_INTERVAL_SEC 500UL
 
+/* Silent by default (so scheduled runs produce no output); -v enables all messages. */
+static int verbose;
+#define errf(...) do { if (verbose) fprintf(stderr, __VA_ARGS__); } while (0)
+
 /* ---------------------------------------------------------------- helpers */
 
 #ifdef _WIN32
@@ -64,10 +68,9 @@ static void sleep_sec(unsigned long sec)
 static int backend_init(void)
 {
     if (!AXIsProcessTrusted()) {
-        fprintf(stderr,
-                "jiggle: Accessibility permission is required to post input events.\n"
-                "Enable your terminal app under System Settings > Privacy & Security >\n"
-                "Accessibility, then run jiggle again.\n");
+        errf("jiggle: Accessibility permission is required to post input events.\n"
+             "Enable your terminal app under System Settings > Privacy & Security >\n"
+             "Accessibility, then run jiggle again.\n");
         return -1;
     }
     return 0;
@@ -139,29 +142,27 @@ static int backend_init(void)
 {
     const char *session = getenv("XDG_SESSION_TYPE");
     if (getenv("WAYLAND_DISPLAY") || (session && strcmp(session, "wayland") == 0)) {
-        fprintf(stderr,
-                "jiggle: Wayland is not supported (X11 only). Fake input through XWayland\n"
-                "does not reset the compositor's idle timer.\n");
+        errf("jiggle: Wayland is not supported (X11 only). Fake input through XWayland\n"
+             "does not reset the compositor's idle timer.\n");
         return -1;
     }
     if (!getenv("DISPLAY")) {
-        fprintf(stderr, "jiggle: DISPLAY is not set; is an X11 session running?\n");
+        errf("jiggle: DISPLAY is not set; is an X11 session running?\n");
         return -1;
     }
     dpy = XOpenDisplay(NULL);
     if (!dpy) {
-        fprintf(stderr, "jiggle: cannot open X display '%s'\n", getenv("DISPLAY"));
+        errf("jiggle: cannot open X display '%s'\n", getenv("DISPLAY"));
         return -1;
     }
     int ev, err, major, minor;
     if (!XTestQueryExtension(dpy, &ev, &err, &major, &minor)) {
-        fprintf(stderr, "jiggle: the X server does not provide the XTEST extension\n");
+        errf("jiggle: the X server does not provide the XTEST extension\n");
         return -1;
     }
     keycode = XKeysymToKeycode(dpy, XK_F24);
     if (keycode == 0) {
-        fprintf(stderr,
-                "jiggle: the keyboard map has no F24 key; use -m to move the cursor instead\n");
+        errf("jiggle: the keyboard map has no F24 key; use -m to move the cursor instead\n");
         return -1;
     }
     return 0;
@@ -249,12 +250,12 @@ static int send_move(void)
 static void usage(FILE *out)
 {
     fprintf(out,
-            "usage: jiggle [-t INTERVAL] [-m] [-n COUNT] [-q] [-h]\n"
+            "usage: jiggle [-t INTERVAL] [-m] [-n COUNT] [-v] [-h]\n"
             "  -t INTERVAL  time between actions: <int><unit>, unit is s, m or h\n"
             "               (5s, 10m, 1h); a bare integer means seconds; default %lus\n"
             "  -m           move the cursor 1px and back instead of pressing a key\n"
             "  -n COUNT     stop after COUNT actions (default: run until interrupted)\n"
-            "  -q           quiet: print nothing on success\n"
+            "  -v           verbose: print each action and any error (default: print nothing)\n"
             "  -h           show this help\n",
             DEFAULT_INTERVAL_SEC);
 }
@@ -323,31 +324,36 @@ int main(int argc, char **argv)
     unsigned long interval = DEFAULT_INTERVAL_SEC;
     unsigned long count = 0; /* 0 = forever */
     int use_move = 0;
-    int quiet = 0;
+
+    /* Find -v first so that argument errors are reported regardless of option order. */
+    for (int i = 1; i < argc; i++)
+        if (strcmp(argv[i], "-v") == 0)
+            verbose = 1;
 
     for (int i = 1; i < argc; i++) {
         const char *a = argv[i];
         const char *val;
 
         if (a[0] != '-' || a[1] == '\0') {
-            fprintf(stderr, "jiggle: unexpected argument '%s'\n", a);
-            usage(stderr);
+            errf("jiggle: unexpected argument '%s'\n", a);
+            if (verbose)
+                usage(stderr);
             return 2;
         }
         switch (a[1]) {
         case 't':
             val = option_value(argc, argv, &i);
             if (!val || parse_interval(val, &interval) != 0) {
-                fprintf(stderr, "jiggle: invalid interval '%s' (expected e.g. 5s, 10m, 1h)\n",
-                        val ? val : "");
+                errf("jiggle: invalid interval '%s' (expected e.g. 5s, 10m, 1h)\n",
+                     val ? val : "");
                 return 2;
             }
             break;
         case 'n':
             val = option_value(argc, argv, &i);
             if (!val || parse_count(val, &count) != 0) {
-                fprintf(stderr, "jiggle: invalid count '%s' (expected a positive integer)\n",
-                        val ? val : "");
+                errf("jiggle: invalid count '%s' (expected a positive integer)\n",
+                     val ? val : "");
                 return 2;
             }
             break;
@@ -356,18 +362,18 @@ int main(int argc, char **argv)
                 goto bad_option;
             use_move = 1;
             break;
-        case 'q':
+        case 'v':
             if (a[2] != '\0')
                 goto bad_option;
-            quiet = 1;
-            break;
+            break; /* already handled above */
         case 'h':
             usage(stdout);
             return 0;
         default:
         bad_option:
-            fprintf(stderr, "jiggle: unknown option '%s'\n", a);
-            usage(stderr);
+            errf("jiggle: unknown option '%s'\n", a);
+            if (verbose)
+                usage(stderr);
             return 2;
         }
     }
@@ -377,12 +383,12 @@ int main(int argc, char **argv)
 
     for (unsigned long done = 0; count == 0 || done < count;) {
         if ((use_move ? send_move() : send_key()) != 0) {
-            fprintf(stderr, "jiggle: failed to send %s event\n", use_move ? "mouse" : "key");
+            errf("jiggle: failed to send %s event\n", use_move ? "mouse" : "key");
             return 1;
         }
         done++;
 
-        if (!quiet) {
+        if (verbose) {
             char buf[32];
             time_t now = time(NULL);
             strftime(buf, sizeof buf, "%I:%M:%S %p", localtime(&now));
