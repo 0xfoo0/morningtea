@@ -1,8 +1,6 @@
 A simple program that presses a fake function key at a fixed interval on 
 macOS / linux (X11 only) / Windows to prevent screensaver or locking.
 
-Wayland seems to need more convoluted solution and right now I don't have a devices running wayland yet. 
-
 # Build and usage
 
 `make`. There is no support for cross-compiling. Use the binary by launching it:
